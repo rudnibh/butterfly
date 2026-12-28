@@ -91,3 +91,7 @@ No inactive controls for these pending capabilities are presented as functional 
 ## Version control
 
 Git initialized on `main`. `plan.txt` is explicitly ignored and is not tracked. Milestone commits separate the numerical/API implementation, frontend experience, and project documentation/infrastructure. Continue making commits after verified implementation milestones. GitHub access was authenticated during setup. The user selected the existing public repository `https://github.com/rudnibh/butterfly`; its remote was empty before the initial push. Preserve its existing visibility.
+
+## Pause / resume context
+
+The user requested wrapping up after the initial push on 2026-12-28. See `docs/SESSION_HANDOFF.md` for preserved instructions, environment details and the next-session checklist. Initial commits are pushed to `origin/main`. Check GitHub CI on resume; do not claim unobserved checks passed.
