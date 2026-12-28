@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "Parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "restriction": {
+          "default": 60,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Restriction",
+          "type": "number"
+        },
+        "transit_capacity": {
+          "default": 450,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Transit Capacity",
+          "type": "integer"
+        },
+        "cycling": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Cycling",
+          "type": "number"
+        },
+        "walking": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Walking",
+          "type": "number"
+        },
+        "fuel_price": {
+          "default": 1,
+          "maximum": 5,
+          "minimum": 0.1,
+          "title": "Fuel Price",
+          "type": "number"
+        },
+        "population": {
+          "default": 1000,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Population",
+          "type": "integer"
+        },
+        "road_capacity": {
+          "default": 600,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Road Capacity",
+          "type": "integer"
+        },
+        "implementation_days": {
+          "default": 14,
+          "maximum": 90,
+          "minimum": 1,
+          "title": "Implementation Days",
+          "type": "integer"
+        }
+      },
+      "title": "Parameters",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "parameters": {
+      "$ref": "#/$defs/Parameters"
+    },
+    "seed": {
+      "default": 42,
+      "maximum": 4294967295,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "days": {
+      "default": 30,
+      "maximum": 90,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    },
+    "runs": {
+      "default": 20,
+      "maximum": 200,
+      "minimum": 2,
+      "title": "Runs",
+      "type": "integer"
+    }
+  },
+  "title": "Configuration",
+  "type": "object"
+}

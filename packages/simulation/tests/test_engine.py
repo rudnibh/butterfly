@@ -1,0 +1,87 @@
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from packages.simulation.engine import CarlessCity, Configuration, Parameters, aggregate, simulate
+
+
+def test_reproducibility_and_stream_independence():
+    config = Configuration(parameters=Parameters(population=50), days=3, runs=4)
+    assert simulate(config) == simulate(config)
+    assert not np.array_equal(
+        CarlessCity(config.parameters, 42, 0).distance,
+        CarlessCity(config.parameters, 42, 1).distance,
+    )
+
+
+@pytest.mark.parametrize("restriction", [0, 50, 100])
+@pytest.mark.parametrize("capacity", [0, 10, 1000])
+def test_conservation_capacity_and_nonnegative(restriction, capacity):
+    city = CarlessCity(
+        Parameters(population=100, restriction=restriction, transit_capacity=capacity), 5, 0
+    )
+    for _ in range(20):
+        values = city.step()
+        assert sum(values[k] for k in ["car", "transit", "cycle", "walk", "unmet"]) == 100
+        assert values["transit"] <= capacity
+        assert all(np.isfinite(v) and v >= 0 for v in values.values())
+        assert values["accessibility"] <= 100
+    if restriction == 100:
+        assert values["car"] == 0
+
+
+def test_zero_population_and_no_feasible_modes():
+    assert all(v == 0 for v in CarlessCity(Parameters(population=0), 0, 0).step().values())
+    city = CarlessCity(Parameters(road_capacity=0, transit_capacity=0, cycling=0, walking=0), 0, 0)
+    values = city.step()
+    assert values["unmet"] == 1000
+    assert values["accessibility"] == values["emissions"] == 0
+
+
+def test_zero_intervention_and_initial_history():
+    config = Configuration(parameters=Parameters(population=100, restriction=0), days=3, runs=3)
+    result = simulate(config)
+    assert result["series"]["baseline"] == result["series"]["intervention"]
+    config.parameters.restriction = 80
+    result = simulate(config)
+    for metric in result["metrics"]:
+        assert (
+            result["series"]["baseline"][metric]["mean"][0]
+            == result["series"]["intervention"][metric]["mean"][0]
+        )
+
+
+def test_checkpoint_restoration():
+    city = CarlessCity(Parameters(population=80), 42, 4)
+    for _ in range(8):
+        city.step()
+    restored = CarlessCity.restore(city.snapshot())
+    assert [city.step() for _ in range(10)] == [restored.step() for _ in range(10)]
+
+
+def test_aggregation_matches_analytic_values():
+    stats = aggregate(np.array([[0.0, 10.0], [2.0, 20.0], [4.0, 30.0]]))
+    assert stats["mean"] == [2, 20]
+    assert stats["p05"] == [0.2, 11]
+    assert stats["p95"] == [3.8, 29]
+    assert stats["mcse"][0] == pytest.approx(2 / np.sqrt(3))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"population": -1},
+        {"restriction": 101},
+        {"restriction": float("nan")},
+        {"transit_capacity": -1},
+        {"fuel_price": float("inf")},
+    ],
+)
+def test_invalid_parameters(kwargs):
+    with pytest.raises(ValidationError):
+        Parameters(**kwargs)
+
+
+def test_resource_budget():
+    with pytest.raises(ValidationError):
+        Configuration(parameters=Parameters(population=10000), days=90, runs=200)
