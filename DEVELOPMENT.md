@@ -90,4 +90,4 @@ No inactive controls for these pending capabilities are presented as functional 
 
 ## Version control
 
-Git initialized on `main`. `plan.txt` is explicitly ignored and is not tracked. Milestone commits separate the numerical/API implementation, frontend experience, and project documentation/infrastructure. Continue making commits after verified implementation milestones. GitHub remote creation requires an authenticated GitHub session; no connection was available at initial setup.
+Git initialized on `main`. `plan.txt` is explicitly ignored and is not tracked. Milestone commits separate the numerical/API implementation, frontend experience, and project documentation/infrastructure. Continue making commits after verified implementation milestones. GitHub access was authenticated during setup. The user selected the existing public repository `https://github.com/rudnibh/butterfly`; its remote was empty before the initial push. Preserve its existing visibility.
