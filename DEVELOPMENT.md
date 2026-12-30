@@ -1,8 +1,8 @@
 # Development status
 
-Updated: 2026-12-30. Foundation hardening milestone completed; Phase 3 (Cinematic Experience) next.
+Updated: 2026-12-30. Phase 3 (Cinematic Experience) completed and visually verified; Phase 4 (Alternate Realities) next.
 
-The complete `plan.txt` is **not finished**. Foundation hardening and the Carless City vertical slice are implemented, with remaining phase requirements tracked below.
+The complete `plan.txt` is **not finished**. Phases 1–3 are implemented and verified, with remaining phase requirements tracked below.
 
 ## Completed functionality
 
@@ -25,6 +25,11 @@ The complete `plan.txt` is **not finished**. Foundation hardening and the Carles
 - Alembic migrations (`0001_initial_experiments`, `0002_lineage_and_checkpoints`) with safe programmatic upgrades for fresh and pre-Alembic SQLite/PostgreSQL databases.
 - Structured JSON request/job logging (`X-Request-ID`), scenario detail endpoints, experiment rename/bookmark (`PATCH`), duplicate (`POST /duplicate`), retry (`POST /retry`), and filtered/paginated listing (`q`, `status`, `bookmarked`, `X-Total-Count`).
 - Experiment library search, status filter, bookmark toggle, inline rename, duplicate, retry, and load-more pagination.
+- Engine `carless-0.2.0` with 5 deterministic synthetic districts (`civic-core`, `midtown`, `westside`, `harbor`, `north-ridge`) using separate `SeedSequence` process stream `3`, preserving city-wide random draws and adding district conservation tests plus optional checkpoint capture (`capture_checkpoints=True`).
+- Engine-backed precomputed hero demos (`scripts/export_hero_demos.py` -> `apps/web/data/hero-demos.json`) driving the landing page interactive demo switcher and Possibilities cards with zero fabricated numbers.
+- Modular procedural 3D city (`apps/web/components/city/`): river, arched bridges, transit hubs, bike corridors, multi-district architecture, swaying layered foliage, instanced cars/transit shuttles/pedestrians, Ghost City baseline traffic overlay, clickable district highlight & focus camera, camera presets (`overview`, `isometric`, `topdown`, `street`, `cinematic`), day/dusk/night moods, 8 data-driven visualization layers, measured FPS readout, persistent quality settings (`/settings`), WebGL context-loss recovery, and district-labeled 2D SVG map fallback.
+- Upgraded landing page with animated Butterfly logo, engine-backed interactive hero demonstration, Decision branching diagram, Ripple causal chain, Possibilities comparison cards, Science overview, Scenario Lab roadmap, and responsive mobile flex layout.
+- Modular simulator workspace (`apps/web/components/simulation/`) with collapsible desktop panels, tablet/mobile drawers, gradient slider tracks, baseline delta indicators, inline sparklines, expanded metric modal with MCSE table, branded Butterfly loading stage with truthful progress, Ghost City baseline overlay bar, inline experiment rename, retry/duplicate actions, and `R`/`M`/`Space`/`←`/`→`/`Escape` shortcuts.
 
 ## Files created
 
@@ -42,10 +47,12 @@ The complete `plan.txt` is **not finished**. Foundation hardening and the Carles
 
 ## Verification evidence
 
-- Python: **26 tests passed** (2026-12-30), including reproducibility, independent streams, demand conservation, transit capacity, nonnegative finite outputs, zero population, unavailable modes, full restriction, baseline equivalence, day-zero equivalence, checkpoint continuation, known aggregation values, invalid parameters, resource budgets, protocol/registry/dependency-graph checks, Alembic fresh/legacy/downgrade migrations, API ownership/persistence/rename/bookmark/search/duplicate/retry/cancellation.
+- Python: **28 tests passed** (2026-12-30), including district conservation/distance weighting and checkpoint capture tests in addition to all prior engine/API/migration checks.
 - Vitest: **5 tests passed** (2026-12-30) including `X-Total-Count` pagination header parsing.
 - TypeScript: `npm run typecheck` passed (2026-12-30).
 - Ruff: `ruff check packages apps/api scripts conftest.py` passed (2026-12-30).
+- Next.js production build passed (2026-12-30): all 7 routes prerendered (`/`, `/explore`, `/library`, `/methodology`, `/settings`, `/simulator`, `/_not-found`).
+- Playwright: **7 tests passed in 30.3 seconds** (2026-12-30): hero demo tab switching with real engine values, full run/Ghost City/rewind/layer/2D-map/export/library-search/reopen flow, mobile Controls drawer and `/settings`, plus responsive layout checks at 1440×1000, 1280×800, 768×1024, and 390×844. Screenshots visually inspected; fixed mobile nav wrap, mobile hero flex stacking, hero camera framing, 2D map district pill labels, and WebGL context-loss reset.
 - GitHub Actions `Verify` workflow passed on the prior `main` push (`docs: save session handoff`).
 - Next.js production build passed; five application routes prerendered successfully.
 - Playwright: **5 tests passed**: complete experiment run/inspect/rewind/export/reopen, and landing/simulator layout checks at 1440×1000, 1280×800, 768×1024 and 390×844.

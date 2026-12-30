@@ -111,3 +111,28 @@ def test_protocol_registry_and_dependency_graph():
     assert step_out["car"] == 0 or city.day == 1  # day 0 has phase=0
     step_out_day1 = city.step()
     assert step_out_day1["car"] < 25 or city.parameters.implementation_days > 1
+
+
+def test_district_conservation_and_distance_weighting():
+    config = Configuration(parameters=Parameters(population=500, restriction=80), days=5, runs=4)
+    result = simulate(config)
+    assert result["model_version"] == "carless-0.2.0"
+    defs = result["districts"]["definitions"]
+    assert len(defs) == 5
+    for label in ("baseline", "intervention"):
+        for day in range(config.days + 1):
+            total_pop = sum(result["districts"][label][d["id"]]["population"][day] for d in defs)
+            total_unmet = sum(result["districts"][label][d["id"]]["unmet"][day] for d in defs)
+            total_car = sum(result["districts"][label][d["id"]]["car"][day] for d in defs)
+            assert total_pop == pytest.approx(500)
+            assert total_unmet == pytest.approx(result["series"][label]["unmet"]["mean"][day])
+            assert total_car == pytest.approx(result["series"][label]["car"]["mean"][day])
+
+
+def test_capture_checkpoints_flag():
+    config = Configuration(parameters=Parameters(population=60, restriction=50), days=4, runs=3)
+    result, checkpoints = simulate(config, capture_checkpoints=True)
+    assert checkpoints["model_version"] == result["model_version"]
+    assert len(checkpoints["previous_cars"]["baseline"]) == 3
+    assert len(checkpoints["previous_cars"]["baseline"][0]) == 5
+    assert checkpoints["previous_cars"]["intervention"][0][0] == checkpoints["previous_cars"]["baseline"][0][0]

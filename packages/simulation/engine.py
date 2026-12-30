@@ -1,4 +1,4 @@
-"""Carless City agent-based reference simulation engine (carless-0.1.0)."""
+"""Carless City agent-based reference simulation engine (carless-0.2.0)."""
 
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -6,8 +6,54 @@ from typing import Annotated, Any
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-MODEL_VERSION = "carless-0.1.0"
+MODEL_VERSION = "carless-0.2.0"
 Percent = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+
+DISTRICTS = [
+    {
+        "id": "civic-core",
+        "name": "Civic Core",
+        "kind": "Civic & university",
+        "description": "Central dense core with shorter average journeys and high transit access.",
+    },
+    {
+        "id": "midtown",
+        "name": "Midtown Commercial",
+        "kind": "Commercial towers",
+        "description": "Office and retail district sensitive to commute duration and trips served.",
+    },
+    {
+        "id": "westside",
+        "name": "Westside Commons",
+        "kind": "Mixed & parks",
+        "description": "Green residential commons positioned along primary cycling corridors.",
+    },
+    {
+        "id": "harbor",
+        "name": "Harbor Residential",
+        "kind": "Waterfront residential",
+        "description": "East-bank neighborhood connected to the core across the river bridge.",
+    },
+    {
+        "id": "north-ridge",
+        "name": "North Ridge",
+        "kind": "Outer residential",
+        "description": "Outer hillside district with longer trips and higher car dependence.",
+    },
+]
+
+DISTRICT_METRICS = (
+    "population",
+    "car",
+    "transit",
+    "cycle",
+    "walk",
+    "unmet",
+    "emissions",
+    "commute",
+    "accessibility",
+    "activity",
+)
 
 
 class Parameters(BaseModel):
@@ -56,6 +102,11 @@ ASSUMPTIONS = [
         "name": "Population",
         "formula": "One synthetic resident = one one-way trip per day",
         "status": "Synthetic",
+    },
+    {
+        "name": "Home districts",
+        "formula": "Residents assigned deterministically to 5 synthetic districts weighted by trip distance",
+        "status": "Synthetic; no geographic road routing",
     },
     {
         "name": "Choice utility",
@@ -574,6 +625,7 @@ class CarlessCity:
         self.day = 0
         self.previous_cars = 0
         self._last_metrics: dict[str, float] = dict.fromkeys(METRICS, 0.0)
+        self._last_districts: dict[str, dict[str, float]] = {}
         self.initialize()
 
     @classmethod
@@ -608,6 +660,23 @@ class CarlessCity:
         self.car_access = rng.random(n)
         self.cycle_access = rng.random(n)
         self.walk_access = rng.random(n)
+        # Separate stream keeps city-wide draws unchanged from carless-0.1.0.
+        if n == 0:
+            self.district = np.empty(0, dtype=np.int64)
+            return
+        d_norm = np.clip((self.distance - 0.2) / 14.0, 0.0, 1.0)
+        weights = np.column_stack(
+            (
+                1.2 - 0.9 * d_norm,  # civic-core: shorter trips
+                1.0 - 0.4 * d_norm,  # midtown: short-medium trips
+                0.9 - 0.1 * np.abs(d_norm - 0.4),  # westside: medium trips
+                0.5 + 0.7 * d_norm,  # harbor: medium-long trips
+                0.3 + 1.3 * d_norm,  # north-ridge: longer outer trips
+            )
+        )
+        probs = weights / weights.sum(axis=1, keepdims=True)
+        draws = self.rng(3).random(n)
+        self.district = np.minimum((draws[:, None] > probs.cumsum(axis=1)).sum(axis=1), 4)
 
     def snapshot(self):
         return {
@@ -621,19 +690,58 @@ class CarlessCity:
 
     @classmethod
     def restore(cls, state: dict):
-        if state["model_version"] != MODEL_VERSION:
+        if state["model_version"] not in (MODEL_VERSION, "carless-0.1.0"):
             raise ValueError("Unsupported checkpoint version")
         city = cls(Parameters(**state["parameters"]), state["seed"], state["run"])
         city.day, city.previous_cars = state["day"], state["previous_cars"]
         return city
 
-    def step(self):
+    def _compute_districts(
+        self, modes: np.ndarray, times: np.ndarray
+    ) -> dict[str, dict[str, float]]:
+        out: dict[str, dict[str, float]] = {}
+        for idx, meta in enumerate(DISTRICTS):
+            mask = self.district == idx
+            pop = int(mask.sum())
+            if pop == 0:
+                out[meta["id"]] = dict.fromkeys(DISTRICT_METRICS, 0.0)
+                continue
+            d_modes = modes[mask]
+            d_dist = self.distance[mask]
+            d_times = times[mask]
+            served = d_modes >= 0
+            served_rows = np.flatnonzero(served)
+            mean_time = (
+                float(np.mean(d_times[served_rows, d_modes[served]])) if len(served_rows) else 0.0
+            )
+            emissions = float(
+                d_dist[d_modes == 0].sum() * 0.192 + d_dist[d_modes == 1].sum() * 0.065
+            )
+            served_count = len(served_rows)
+            out[meta["id"]] = {
+                "population": float(pop),
+                "car": float(np.sum(d_modes == 0)),
+                "transit": float(np.sum(d_modes == 1)),
+                "cycle": float(np.sum(d_modes == 2)),
+                "walk": float(np.sum(d_modes == 3)),
+                "unmet": float(pop - served_count),
+                "emissions": emissions,
+                "commute": mean_time,
+                "accessibility": served_count / pop * 100,
+                "activity": float(100 * (served_count / pop) * np.exp(-mean_time / 120)),
+            }
+        return out
+
+    def step_with_districts(self) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
         p = self.parameters
         day = self.day
         self.day += 1
         if p.population == 0:
             self._last_metrics = dict.fromkeys(METRICS, 0.0)
-            return dict(self._last_metrics)
+            self._last_districts = {
+                meta["id"]: dict.fromkeys(DISTRICT_METRICS, 0.0) for meta in DISTRICTS
+            }
+            return dict(self._last_metrics), dict(self._last_districts)
         phase = min(day / p.implementation_days, 1)
         ratio = self.previous_cars / p.road_capacity if p.road_capacity else 0
         congestion = 1 + 0.15 * ratio**4
@@ -698,7 +806,12 @@ class CarlessCity:
             "activity": float(100 * len(rows) / p.population * np.exp(-mean_time / 120)),
             **dict(zip(("car", "transit", "cycle", "walk"), map(float, counts))),
         }
-        return dict(self._last_metrics)
+        self._last_districts = self._compute_districts(modes, times)
+        return dict(self._last_metrics), dict(self._last_districts)
+
+    def step(self):
+        metrics, _ = self.step_with_districts()
+        return metrics
 
 
 def aggregate(samples: np.ndarray):
@@ -711,9 +824,22 @@ def aggregate(samples: np.ndarray):
     }
 
 
-def simulate(config: Configuration, progress: Callable[[int, int], None] | None = None):
+def simulate(
+    config: Configuration,
+    progress: Callable[[int, int], None] | None = None,
+    *,
+    capture_checkpoints: bool = False,
+):
     """Paired baseline/intervention ensembles; baseline differs only in restriction."""
-    results = {"baseline": [], "intervention": []}
+    results: dict[str, list[list[dict[str, float]]]] = {"baseline": [], "intervention": []}
+    district_runs: dict[str, list[list[dict[str, dict[str, float]]]]] = {
+        "baseline": [],
+        "intervention": [],
+    }
+    checkpoint_days: dict[str, list[list[int]]] | None = (
+        {"baseline": [], "intervention": []} if capture_checkpoints else None
+    )
+
     for run in range(config.runs):
         for label, restriction in (
             ("baseline", 0),
@@ -722,21 +848,56 @@ def simulate(config: Configuration, progress: Callable[[int, int], None] | None 
             city = CarlessCity(
                 config.parameters.model_copy(update={"restriction": restriction}), config.seed, run
             )
-            results[label].append([city.step() for _ in range(config.days + 1)])
+            run_metrics = []
+            run_districts = []
+            run_prev_cars = []
+            for _ in range(config.days + 1):
+                if checkpoint_days is not None:
+                    # Capture state immediately AFTER step d completes (previous_cars for day d+1).
+                    m, d = city.step_with_districts()
+                    run_prev_cars.append(int(city.previous_cars))
+                else:
+                    m, d = city.step_with_districts()
+                run_metrics.append(m)
+                run_districts.append(d)
+            results[label].append(run_metrics)
+            district_runs[label].append(run_districts)
+            if checkpoint_days is not None:
+                checkpoint_days[label].append(run_prev_cars)
         if progress:
             progress(run + 1, config.runs)
+
     summary = {}
+    district_summary: dict[str, dict[str, dict[str, list[float]]]] = {}
     for label, runs in results.items():
         summary[label] = {
             metric: aggregate(np.array([[day[metric] for day in run] for run in runs]))
             for metric in METRICS
         }
-    return {
+        d_runs = district_runs[label]
+        district_summary[label] = {
+            meta["id"]: {
+                metric: np.array(
+                    [[day[meta["id"]][metric] for day in run] for run in d_runs]
+                )
+                .mean(axis=0)
+                .tolist()
+                for metric in DISTRICT_METRICS
+            }
+            for meta in DISTRICTS
+        }
+
+    payload: dict[str, Any] = {
         "model_version": MODEL_VERSION,
         "config": config.model_dump(),
         "metrics": METRICS,
         "series": summary,
         "final_samples": {label: [run[-1] for run in runs] for label, runs in results.items()},
+        "districts": {
+            "definitions": DISTRICTS,
+            "baseline": district_summary["baseline"],
+            "intervention": district_summary["intervention"],
+        },
         "assumptions": ASSUMPTIONS,
         "environment": {
             "numpy": np.__version__,
@@ -744,3 +905,13 @@ def simulate(config: Configuration, progress: Callable[[int, int], None] | None 
             "sampling": "independent agent behavior; paired common random numbers",
         },
     }
+    if checkpoint_days is not None:
+        return payload, {
+            "model_version": MODEL_VERSION,
+            "seed": config.seed,
+            "runs": config.runs,
+            "days": config.days,
+            "parameters": config.parameters.model_dump(),
+            "previous_cars": checkpoint_days,
+        }
+    return payload
