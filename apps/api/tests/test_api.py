@@ -108,6 +108,74 @@ def test_scenario_endpoints_and_experiment_management():
         assert client.delete(f"/api/v1/experiments/{dup_id}", headers=headers).status_code == 204
 
 
+def test_fork_tree_compare_and_dependencies_flow():
+    headers = {"X-Guest-ID": str(uuid4())}
+    with TestClient(app) as client:
+        parent_res = client.post(
+            "/api/v1/experiments",
+            headers=headers,
+            json={
+                "name": "Original City",
+                "config": {"parameters": {"population": 40, "restriction": 40}, "days": 6, "runs": 3},
+            },
+        )
+        assert parent_res.status_code == 202
+        parent_id = parent_res.json()["id"]
+        for _ in range(150):
+            if client.get(f"/api/v1/experiments/{parent_id}", headers=headers).json()["status"] == "completed":
+                break
+            time.sleep(0.02)
+
+        # Fork at day 3 with stronger restriction + transit capacity
+        fork_params = {
+            **parent_res.json()["config"]["parameters"],
+            "restriction": 90,
+            "transit_capacity": 800,
+        }
+        child_res = client.post(
+            f"/api/v1/experiments/{parent_id}/fork",
+            headers=headers,
+            json={"name": "Aggressive Transit Branch", "fork_day": 3, "parameters": fork_params},
+        )
+        assert child_res.status_code == 202
+        child_id = child_res.json()["id"]
+        assert child_res.json()["parent_id"] == parent_id
+        assert child_res.json()["fork_day"] == 3
+        for _ in range(150):
+            if client.get(f"/api/v1/experiments/{child_id}", headers=headers).json()["status"] == "completed":
+                break
+            time.sleep(0.02)
+
+        # Lineage tree includes both root and branch
+        tree = client.get(f"/api/v1/experiments/{child_id}/tree", headers=headers).json()
+        assert tree["root_id"] == parent_id
+        assert {n["id"] for n in tree["nodes"]} == {parent_id, child_id}
+
+        # Compare confirms pre-fork identity and divergence after day 3
+        cmp = client.post(
+            "/api/v1/analysis/compare",
+            headers=headers,
+            json={"left_id": parent_id, "right_id": child_id},
+        ).json()
+        assert cmp["divergence_day"] is not None and cmp["divergence_day"] >= 4
+        assert "restriction" in cmp["parameter_diffs"]
+        assert cmp["deltas"]["car"]["delta"][:4] == [0.0, 0.0, 0.0, 0.0]
+
+        # Dependencies endpoint enriches real model nodes with simulation values
+        deps = client.get(
+            f"/api/v1/experiments/{child_id}/dependencies?day=6", headers=headers
+        ).json()
+        assert deps["day"] == 6
+        assert "emissions" in deps["values"]
+        assert "congestion_factor" in deps["values"]
+        assert deps["values"]["restriction"]["baseline"] == 0.0
+        assert deps["values"]["restriction"]["current"] == 90.0
+
+        # Clean up parent first (verifies child parent_id cleared cleanly on SQLite)
+        assert client.delete(f"/api/v1/experiments/{parent_id}", headers=headers).status_code == 204
+        assert client.delete(f"/api/v1/experiments/{child_id}", headers=headers).status_code == 204
+
+
 def test_cancellation_stops_at_batch_boundary(monkeypatch):
     import threading
 

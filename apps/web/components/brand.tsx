@@ -52,6 +52,9 @@ export function Nav({ active }: { active?: string }) {
         <Link data-active={active === 'simulator'} href="/simulator">
           Simulator
         </Link>
+        <Link data-active={active === 'compare'} href="/compare">
+          Compare
+        </Link>
         <Link data-active={active === 'methodology'} href="/methodology">
           Methodology
         </Link>

@@ -21,7 +21,7 @@ from apps.api.app.database import (
     Session,
 )
 from apps.api.app.migrations import upgrade_database
-from packages.simulation.engine import MODEL_VERSION, Configuration
+from packages.simulation.engine import MODEL_VERSION, Configuration, Parameters, simulate_fork
 from packages.simulation.registry import get_scenario, list_scenarios
 
 
@@ -143,8 +143,36 @@ class UpdateExperiment(BaseModel):
     bookmarked: bool | None = None
 
 
+class ForkExperiment(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    fork_day: int = Field(ge=0)
+    parameters: Parameters
+
+
+class CompareRequest(BaseModel):
+    left_id: str = Field(min_length=1, max_length=64)
+    right_id: str = Field(min_length=1, max_length=64)
+
+
 class Cancelled(Exception):
     pass
+
+
+def _save_checkpoints(session, experiment_id: str, checkpoints: dict | None) -> None:
+    if checkpoints is None:
+        return
+    existing = session.get(ExperimentCheckpoint, experiment_id)
+    if existing is not None:
+        existing.model_version = checkpoints["model_version"]
+        existing.checkpoints = checkpoints
+    else:
+        session.add(
+            ExperimentCheckpoint(
+                experiment_id=experiment_id,
+                model_version=checkpoints["model_version"],
+                checkpoints=checkpoints,
+            )
+        )
 
 
 def execute(experiment_id: str, scenario_id: str, config: Configuration):
@@ -166,7 +194,11 @@ def execute(experiment_id: str, scenario_id: str, config: Configuration):
                 record.completed = completed
                 record.updated_at = _now()
 
-        result = spec.simulate_fn(config, progress)
+        checkpoints: dict | None = None
+        if scenario_id == "carless-city" and getattr(spec.simulate_fn, "__name__", "") == "simulate":
+            result, checkpoints = spec.simulate_fn(config, progress, capture_checkpoints=True)
+        else:
+            result = spec.simulate_fn(config, progress)
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
         with Session.begin() as session:
             record = session.get(Experiment, experiment_id)
@@ -175,6 +207,7 @@ def execute(experiment_id: str, scenario_id: str, config: Configuration):
                 record.status = "completed"
                 record.completed = config.runs
                 record.updated_at = _now()
+                _save_checkpoints(session, experiment_id, checkpoints)
         logger.info(
             "Simulation completed",
             extra={
@@ -204,6 +237,62 @@ def execute(experiment_id: str, scenario_id: str, config: Configuration):
                 record.status = "failed"
                 record.updated_at = _now()
                 record.error = "Simulation failed; check API logs and retry."
+
+
+def execute_fork(
+    experiment_id: str,
+    parent_config: Configuration,
+    parent_checkpoints: dict,
+    fork_day: int,
+    new_parameters: Parameters,
+):
+    started = time.perf_counter()
+    try:
+        with Session.begin() as session:
+            record = session.get(Experiment, experiment_id)
+            if record is None or record.status == "cancelled":
+                return
+            record.status = "running"
+            record.updated_at = _now()
+
+        def progress(completed, total):
+            with Session.begin() as session:
+                record = session.get(Experiment, experiment_id)
+                if record is None or record.status == "cancelled":
+                    raise Cancelled()
+                record.completed = completed
+                record.updated_at = _now()
+
+        result, checkpoints = simulate_fork(
+            parent_config, parent_checkpoints, fork_day, new_parameters, progress
+        )
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        with Session.begin() as session:
+            record = session.get(Experiment, experiment_id)
+            if record is not None and record.status != "cancelled":
+                record.result = result
+                record.status = "completed"
+                record.completed = parent_config.runs
+                record.updated_at = _now()
+                _save_checkpoints(session, experiment_id, checkpoints)
+        logger.info(
+            "Fork completed",
+            extra={
+                "experiment_id": experiment_id,
+                "duration_ms": duration_ms,
+                "status": "completed",
+            },
+        )
+    except Cancelled:
+        pass
+    except Exception:
+        logger.exception("Fork failed", extra={"experiment_id": experiment_id, "status": "failed"})
+        with Session.begin() as session:
+            record = session.get(Experiment, experiment_id)
+            if record is not None:
+                record.status = "failed"
+                record.updated_at = _now()
+                record.error = "Fork simulation failed; check API logs."
 
 
 @app.get("/health")
@@ -404,6 +493,227 @@ def cancel(experiment_id: str, guest: str = Depends(owner)):
             record.status = "cancelled"
             record.updated_at = _now()
         return serialize(record)
+
+
+@app.post("/api/v1/experiments/{experiment_id}/fork", status_code=202)
+def fork_experiment(experiment_id: str, body: ForkExperiment, guest: str = Depends(owner)):
+    with submission_lock, Session.begin() as session:
+        parent = owned(session, experiment_id, guest)
+        if parent.status != "completed" or parent.result is None:
+            raise HTTPException(409, "Wait for the parent experiment to complete before forking.")
+        parent_config = Configuration(**parent.config)
+        if body.fork_day >= parent_config.days:
+            raise HTTPException(422, f"fork_day must be less than horizon ({parent_config.days}).")
+        if body.parameters.population != parent_config.parameters.population:
+            raise HTTPException(
+                422, "Forked branch must keep the same resident population as its parent."
+            )
+        ckpt_row = session.get(ExperimentCheckpoint, experiment_id)
+        if ckpt_row is None:
+            raise HTTPException(
+                409,
+                "Parent experiment has no saved checkpoints (created before v0.2.0). Rerun to fork.",
+            )
+        _check_queue_capacity(session)
+        child_config = Configuration(
+            parameters=body.parameters,
+            seed=parent_config.seed,
+            days=parent_config.days,
+            runs=parent_config.runs,
+        )
+        now = _now()
+        child = Experiment(
+            id=str(uuid4()),
+            owner=guest,
+            scenario_id=parent.scenario_id,
+            parent_id=parent.id,
+            fork_day=body.fork_day,
+            name=body.name.strip() or f"{parent.name[:85]} (Branch)",
+            bookmarked=False,
+            created_at=now,
+            updated_at=now,
+            config=child_config.model_dump(),
+            status="queued",
+            completed=0,
+        )
+        session.add(child)
+        session.flush()
+        data = serialize(child)
+        parent_checkpoints = ckpt_row.checkpoints
+
+    pool.submit(
+        execute_fork, child.id, parent_config, parent_checkpoints, body.fork_day, body.parameters
+    )
+    return data
+
+
+@app.get("/api/v1/experiments/{experiment_id}/tree")
+def experiment_tree(experiment_id: str, guest: str = Depends(owner)):
+    with Session() as session:
+        current = owned(session, experiment_id, guest)
+        # Walk up to the root owned ancestor.
+        root = current
+        seen = {root.id}
+        while root.parent_id and root.parent_id not in seen:
+            parent = session.get(Experiment, root.parent_id)
+            if not parent or parent.owner != guest:
+                break
+            root = parent
+            seen.add(root.id)
+
+        # BFS all descendants belonging to this guest.
+        all_rows = list(
+            session.scalars(select(Experiment).where(Experiment.owner == guest))
+        )
+        by_parent: dict[str | None, list[Experiment]] = {}
+        for row in all_rows:
+            by_parent.setdefault(row.parent_id, []).append(row)
+
+        nodes = []
+        queue = [root]
+        visited = set()
+        while queue:
+            node = queue.pop(0)
+            if node.id in visited:
+                continue
+            visited.add(node.id)
+            summary = None
+            changed_parameters: dict = {}
+            if node.status == "completed" and node.result:
+                d_end = node.config.get("days", 0)
+                series = node.result.get("series", {}).get("intervention", {})
+                summary = {
+                    k: round(series[k]["mean"][d_end], 2)
+                    for k in ("emissions", "commute", "unmet", "accessibility", "activity")
+                    if k in series
+                }
+                changed_parameters = node.result.get("fork", {}).get("changed_parameters", {})
+            nodes.append(
+                {
+                    **serialize(node),
+                    "summary": summary,
+                    "changed_parameters": changed_parameters,
+                    "is_root": node.id == root.id,
+                }
+            )
+            children = sorted(by_parent.get(node.id, []), key=lambda r: (r.fork_day or 0, r.created_at))
+            queue.extend(children)
+
+        return {
+            "root_id": root.id,
+            "focus_id": experiment_id,
+            "nodes": nodes,
+            "note": (
+                "Branches represent user-created counterfactual decisions, "
+                "not objectively probable outcomes."
+            ),
+        }
+
+
+@app.get("/api/v1/experiments/{experiment_id}/dependencies")
+def experiment_dependencies(
+    experiment_id: str,
+    day: int | None = Query(default=None, ge=0),
+    guest: str = Depends(owner),
+):
+    with Session() as session:
+        record = owned(session, experiment_id, guest)
+        spec = get_scenario(record.scenario_id)
+        graph = spec.dependencies
+        if record.status != "completed" or not record.result:
+            return {**graph, "day": day, "values": {}}
+
+        result = record.result
+        horizon = int(result["config"]["days"])
+        t = horizon if day is None else min(day, horizon)
+        t_prev = max(0, t - 1)
+        params = result["config"]["parameters"]
+        series_i = result["series"]["intervention"]
+        series_b = result["series"]["baseline"]
+
+        def _val_map(idx: int, src: dict, *, is_baseline: bool = False) -> dict[str, float]:
+            restriction = 0.0 if is_baseline else float(params["restriction"])
+            phase = min(idx / max(params["implementation_days"], 1), 1.0)
+            prev_cars = src["car"]["mean"][max(0, idx - 1)] if idx > 0 else 0.0
+            ratio = prev_cars / params["road_capacity"] if params["road_capacity"] else 0.0
+            vals = {
+                "restriction": restriction,
+                "implementation_days": float(params["implementation_days"]),
+                "transit_capacity": float(params["transit_capacity"]),
+                "cycling": float(params["cycling"]),
+                "walking": float(params["walking"]),
+                "fuel_price": float(params["fuel_price"]),
+                "road_capacity": float(params["road_capacity"]),
+                "effective_restriction": float(restriction * phase),
+                "congestion_factor": float(1.0 + 0.15 * ratio**4),
+            }
+            for metric_id, stat in src.items():
+                vals[metric_id] = float(stat["mean"][idx])
+            return vals
+
+        curr_i = _val_map(t, series_i)
+        prev_i = _val_map(t_prev, series_i)
+        curr_b = _val_map(t, series_b, is_baseline=True)
+
+        values = {}
+        for node in graph["nodes"]:
+            nid = node["id"]
+            c = curr_i.get(nid, 0.0)
+            b = curr_b.get(nid, c)
+            p = prev_i.get(nid, c)
+            values[nid] = {
+                "current": round(c, 3),
+                "previous": round(p, 3),
+                "baseline": round(b, 3),
+                "delta": round(c - b, 3),
+                "pct_delta": round(((c - b) / b) * 100, 2) if abs(b) > 1e-9 else None,
+            }
+        return {**graph, "day": t, "horizon": horizon, "values": values}
+
+
+@app.post("/api/v1/analysis/compare")
+def compare_experiments(body: CompareRequest, guest: str = Depends(owner)):
+    with Session() as session:
+        left = owned(session, body.left_id, guest)
+        right = owned(session, body.right_id, guest)
+        if left.status != "completed" or not left.result:
+            raise HTTPException(409, "Left experiment is not completed.")
+        if right.status != "completed" or not right.result:
+            raise HTTPException(409, "Right experiment is not completed.")
+
+        l_cfg, r_cfg = left.result["config"], right.result["config"]
+        l_params, r_params = l_cfg["parameters"], r_cfg["parameters"]
+        param_diffs = {
+            k: {"left": l_params[k], "right": r_params[k]}
+            for k in l_params
+            if k in r_params and l_params[k] != r_params[k]
+        }
+
+        l_series = left.result["series"]["intervention"]
+        r_series = right.result["series"]["intervention"]
+        days = min(int(l_cfg["days"]), int(r_cfg["days"])) + 1
+        shared_metrics = [m for m in l_series if m in r_series]
+
+        deltas = {}
+        divergence_day: int | None = None
+        for m in shared_metrics:
+            lm = l_series[m]["mean"][:days]
+            rm = r_series[m]["mean"][:days]
+            diff = [round(r - l, 4) for l, r in zip(lm, rm)]
+            pct = [round(((r - l) / l) * 100, 2) if abs(l) > 1e-9 else None for l, r in zip(lm, rm)]
+            deltas[m] = {"delta": diff, "pct_delta": pct}
+            for d, dv in enumerate(diff):
+                if abs(dv) > 1e-6 and (divergence_day is None or d < divergence_day):
+                    divergence_day = d
+
+        return {
+            "left": serialize(left),
+            "right": serialize(right),
+            "days": days - 1,
+            "divergence_day": divergence_day,
+            "parameter_diffs": param_diffs,
+            "deltas": deltas,
+        }
 
 
 @app.delete("/api/v1/experiments/{experiment_id}", status_code=204)

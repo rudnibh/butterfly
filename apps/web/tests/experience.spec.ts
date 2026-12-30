@@ -57,6 +57,32 @@ test('run, inspect district, toggle ghost overlay, rewind, export, search and re
   await page.locator(`a[href="/simulator?id=${id}"]`).click();
   await expect(page.getByText('SAVED LOCALLY')).toBeVisible();
   await expect(page.getByLabel('Private car restriction value')).toHaveValue('80');
+
+  // Fork timeline -> Reality Split -> Branch Tree -> Ripple Mode
+  await page.getByRole('button', { name: 'Rewind', exact: true }).click();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  await page.getByRole('button', { name: 'Fork timeline' }).click();
+  await expect(page.getByRole('dialog', { name: 'Fork timeline' })).toBeVisible();
+  await page.getByLabel(/Transit capacity/).fill('900');
+  await page.getByRole('button', { name: /Create branch/ }).click();
+  await expect(page).toHaveURL(/\/compare\?left=/, { timeout: 15000 });
+  await expect(page.getByText('REALITY A · LEFT')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Differences at Day')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'test-results/compare-desktop.png', fullPage: true });
+
+  await page.getByRole('link', { name: 'Branch tree' }).click();
+  await expect(page.getByText('ROOT EXPERIMENT')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/timeline-desktop.png', fullPage: true });
+
+  await page.getByRole('link', { name: 'Ripple graph' }).click();
+  await expect(page.getByRole('heading', { name: /Ripple Mode/ })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Private car restriction').first()).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/ripple-desktop.png', fullPage: true });
+
   expect(errors).toEqual([]);
 });
 

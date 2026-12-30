@@ -912,6 +912,143 @@ def simulate(
             "runs": config.runs,
             "days": config.days,
             "parameters": config.parameters.model_dump(),
+            "schedule": [{"from_day": 0, "parameters": config.parameters.model_dump()}],
             "previous_cars": checkpoint_days,
         }
     return payload
+
+
+def _parameters_at_day(schedule: list[dict[str, Any]], day: int) -> Parameters:
+    chosen = schedule[0]["parameters"]
+    for segment in schedule:
+        if day >= int(segment["from_day"]):
+            chosen = segment["parameters"]
+    return Parameters(**chosen)
+
+
+def simulate_fork(
+    parent_config: Configuration,
+    parent_checkpoints: dict[str, Any],
+    fork_day: int,
+    new_parameters: Parameters,
+    progress: Callable[[int, int], None] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Branch a paired ensemble at fork_day, preserving exact multi-level pre-fork history."""
+    if fork_day < 0 or fork_day >= parent_config.days:
+        raise ValueError(f"fork_day must be between 0 and {parent_config.days - 1}")
+    if parent_checkpoints.get("model_version") not in (MODEL_VERSION, "carless-0.1.0"):
+        raise ValueError("Unsupported checkpoint version for fork")
+
+    # Child inherits seed, runs, days, and population from parent for exact pre-fork identity.
+    if new_parameters.population != parent_config.parameters.population:
+        raise ValueError("Forked branch must keep the same resident population as its parent.")
+
+    parent_schedule: list[dict[str, Any]] = parent_checkpoints.get("schedule") or [
+        {"from_day": 0, "parameters": parent_config.parameters.model_dump()}
+    ]
+    child_schedule = [
+        seg for seg in parent_schedule if int(seg["from_day"]) <= fork_day
+    ] + [{"from_day": fork_day + 1, "parameters": new_parameters.model_dump()}]
+
+    child_config = Configuration(
+        parameters=new_parameters,
+        seed=parent_config.seed,
+        days=parent_config.days,
+        runs=parent_config.runs,
+    )
+    results: dict[str, list[list[dict[str, float]]]] = {"baseline": [], "intervention": []}
+    district_runs: dict[str, list[list[dict[str, dict[str, float]]]]] = {
+        "baseline": [],
+        "intervention": [],
+    }
+    checkpoint_days: dict[str, list[list[int]]] = {"baseline": [], "intervention": []}
+
+    parent_prev = parent_checkpoints["previous_cars"]
+    for run in range(parent_config.runs):
+        for label, is_baseline in (("baseline", True), ("intervention", False)):
+            day0_params = _parameters_at_day(parent_schedule, 0)
+            if is_baseline:
+                day0_params = day0_params.model_copy(update={"restriction": 0})
+            city = CarlessCity(day0_params, parent_config.seed, run)
+            run_metrics = []
+            run_districts = []
+            run_prev_cars = []
+            for d in range(parent_config.days + 1):
+                active_params = _parameters_at_day(child_schedule, d)
+                if is_baseline:
+                    active_params = active_params.model_copy(update={"restriction": 0})
+                city.parameters = active_params
+                m, dist = city.step_with_districts()
+                if d == fork_day:
+                    expected_prev = int(parent_prev[label][run][fork_day])
+                    if city.previous_cars != expected_prev:
+                        raise ValueError(
+                            f"Checkpoint mismatch at run {run}, day {fork_day} ({label}): "
+                            f"{city.previous_cars} != {expected_prev}"
+                        )
+                run_metrics.append(m)
+                run_districts.append(dist)
+                run_prev_cars.append(int(city.previous_cars))
+
+            results[label].append(run_metrics)
+            district_runs[label].append(run_districts)
+            checkpoint_days[label].append(run_prev_cars)
+        if progress:
+            progress(run + 1, parent_config.runs)
+
+    summary = {}
+    district_summary: dict[str, dict[str, dict[str, list[float]]]] = {}
+    for label, runs in results.items():
+        summary[label] = {
+            metric: aggregate(np.array([[day[metric] for day in run] for run in runs]))
+            for metric in METRICS
+        }
+        d_runs = district_runs[label]
+        district_summary[label] = {
+            meta["id"]: {
+                metric: np.array([[day[meta["id"]][metric] for day in run] for run in d_runs])
+                .mean(axis=0)
+                .tolist()
+                for metric in DISTRICT_METRICS
+            }
+            for meta in DISTRICTS
+        }
+
+    changed = {
+        k: {"from": getattr(parent_config.parameters, k), "to": getattr(new_parameters, k)}
+        for k in Parameters.model_fields
+        if getattr(parent_config.parameters, k) != getattr(new_parameters, k)
+    }
+
+    payload: dict[str, Any] = {
+        "model_version": MODEL_VERSION,
+        "config": child_config.model_dump(),
+        "metrics": METRICS,
+        "series": summary,
+        "final_samples": {label: [run[-1] for run in runs] for label, runs in results.items()},
+        "districts": {
+            "definitions": DISTRICTS,
+            "baseline": district_summary["baseline"],
+            "intervention": district_summary["intervention"],
+        },
+        "fork": {
+            "fork_day": fork_day,
+            "schedule": child_schedule,
+            "changed_parameters": changed,
+        },
+        "assumptions": ASSUMPTIONS,
+        "environment": {
+            "numpy": np.__version__,
+            "backend": "numpy-sequential",
+            "sampling": "branched paired ensemble; exact multi-level pre-fork history preserved",
+        },
+    }
+    return payload, {
+        "model_version": MODEL_VERSION,
+        "seed": child_config.seed,
+        "runs": child_config.runs,
+        "days": child_config.days,
+        "parameters": child_config.parameters.model_dump(),
+        "schedule": child_schedule,
+        "previous_cars": checkpoint_days,
+    }

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bookmark, Copy, Pencil, RotateCw, Search, Trash2, Check, X } from 'lucide-react';
+import { Bookmark, Copy, GitBranch, Pencil, RotateCw, Search, Trash2, Check, X, Waypoints } from 'lucide-react';
 import { Nav } from './brand';
 import { api, apiList } from '@/lib/api';
 import type { Experiment, ExperimentStatus } from '@/lib/types';
@@ -258,6 +258,26 @@ export default function Library() {
                     <Link href={`/simulator?id=${item.id}`} className="button subtle">
                       Open
                     </Link>
+                    {item.status === 'completed' && (
+                      <>
+                        <Link
+                          href={`/timeline/${item.id}`}
+                          className="icon-button"
+                          title="Branch timeline"
+                          aria-label={`Timeline tree for ${item.name}`}
+                        >
+                          <GitBranch size={14} />
+                        </Link>
+                        <Link
+                          href={`/causality/${item.id}`}
+                          className="icon-button"
+                          title="Ripple causal graph"
+                          aria-label={`Causal graph for ${item.name}`}
+                        >
+                          <Waypoints size={14} />
+                        </Link>
+                      </>
+                    )}
                     <button
                       className="icon-button"
                       type="button"

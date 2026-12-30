@@ -2,12 +2,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   CircleHelp,
   Copy,
   Download,
   Ghost,
+  GitBranch,
+  GitFork,
   Layers,
   Map,
   Maximize2,
@@ -24,6 +27,7 @@ import {
   SkipForward,
   SlidersHorizontal,
   SunMoon,
+  Waypoints,
   X,
 } from 'lucide-react';
 import { Nav, Butterfly } from '@/components/brand';
@@ -59,12 +63,14 @@ import {
   MOOD_OPTIONS,
 } from './constants';
 import { DistrictCard } from './district-card';
+import { ForkModal } from './fork-modal';
 import { LoadingStage } from './loading-stage';
 import { Sparkline } from './metric-sparkline';
 
 const City = dynamic(() => import('@/components/city'), { ssr: false });
 
 export default function Studio() {
+  const router = useRouter();
   const [config, setConfig] = useState<Configuration>(structuredClone(defaults));
   const [job, setJob] = useState<Experiment | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -85,6 +91,7 @@ export default function Studio() {
   const [rightOpen, setRightOpen] = useState(true);
   const [mobileSheet, setMobileSheet] = useState<'none' | 'controls' | 'outcomes'>('none');
   const [expandedMetric, setExpandedMetric] = useState<string | null>(null);
+  const [forkOpen, setForkOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [error, setError] = useState('');
@@ -179,16 +186,24 @@ export default function Studio() {
       } else if (event.key.toLowerCase() === 'r') {
         setCameraPreset('overview');
         setResetNonce((n) => n + 1);
+      } else if (event.key.toLowerCase() === 'f' && result && job?.status === 'completed') {
+        setPlaying(false);
+        setForkOpen(true);
+      } else if (event.key.toLowerCase() === 'c' && job?.id) {
+        router.push(`/compare?left=${job.id}`);
+      } else if (event.key.toLowerCase() === 'g' && job?.id) {
+        router.push(`/causality/${job.id}`);
       } else if (event.key === 'Escape') {
         setExpandedMetric(null);
         setSelectedDistrict(null);
         setMobileSheet('none');
         setEditingName(false);
+        setForkOpen(false);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [result, horizon]);
+  }, [result, horizon, job, router]);
 
   const update = (key: keyof Parameters, value: number) =>
     setConfig((c) => ({ ...c, parameters: { ...c.parameters, [key]: value } }));
@@ -392,6 +407,36 @@ export default function Studio() {
             >
               <Copy size={15} />
             </button>
+          )}
+          {job && result && (
+            <>
+              <Link
+                href={`/timeline/${job.id}`}
+                className="icon-button"
+                title="Branch timeline tree"
+                aria-label="Open timeline tree"
+              >
+                <GitBranch size={15} />
+              </Link>
+              <Link
+                href={`/causality/${job.id}`}
+                className="icon-button"
+                title="Ripple causal graph (G)"
+                aria-label="Open causal graph"
+              >
+                <Waypoints size={15} />
+              </Link>
+              <button
+                type="button"
+                className="button subtle"
+                onClick={() => {
+                  setPlaying(false);
+                  setForkOpen(true);
+                }}
+              >
+                <GitFork size={15} /> Fork timeline
+              </button>
+            </>
           )}
           <button type="button" className="button subtle" disabled={!result} onClick={csv}>
             <Download size={15} /> Export CSV
@@ -996,6 +1041,16 @@ export default function Studio() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* FORK MODAL */}
+      {forkOpen && job && result && (
+        <ForkModal
+          parent={job}
+          forkDay={Math.min(day, Math.max(0, result.config.days - 1))}
+          maxDay={result.config.days}
+          onClose={() => setForkOpen(false)}
+        />
       )}
 
       {/* BOTTOM TIMELINE */}

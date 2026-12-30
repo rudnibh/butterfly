@@ -174,3 +174,75 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   .hero-demo-metrics strong{font-size:15px}
   .district-card{left:8px;right:8px;bottom:8px;width:auto}
 }
+
+/* Phase 4 — Reality Split, Fork Fracture, Timeline Explorer & Ripple Mode */
+.fracture-line{position:fixed;top:0;bottom:0;left:50%;width:3px;background:linear-gradient(to bottom,transparent,#b8a1ff,#f2f4fa,#7de8c2,transparent);box-shadow:0 0 28px 6px #b8a1ffaa;z-index:80;pointer-events:none;animation:fractureSweep .38s ease-out forwards}
+@keyframes fractureSweep{0%{transform:scaleY(0);opacity:0}40%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+.fork-modal{width:min(640px,100%)}
+.fork-intro{color:var(--muted);font-size:14px;margin:0}
+.fork-row{display:grid;grid-template-columns:1fr 140px;gap:14px}
+.fork-row label,.fork-param{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.fork-row input,.fork-param input{background:#07090f;border:1px solid var(--border);border-radius:5px;padding:9px 10px;color:var(--text);font:14px var(--mono)}
+.fork-params{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding:16px;border:1px solid var(--border);border-radius:8px;background:#07090f88}
+.fork-param span{display:flex;justify-content:space-between;align-items:center}
+.fork-param small{color:var(--lavender);font:11px var(--mono)}
+.fork-param.is-changed input{border-color:var(--lavender)}
+.fork-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.fork-meta{font:12px var(--mono);color:var(--muted)}
+.fork-actions{display:flex;gap:10px}
+
+.compare-page{max-width:1420px;margin:auto;padding:28px 30px 40px}
+.compare-header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:20px}
+.compare-header h1{margin:6px 0 0;font-size:32px;letter-spacing:-1px}
+.compare-pickers{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.compare-pickers select{max-width:240px}
+.compare-meta-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font:12px var(--mono);color:var(--muted);margin-bottom:20px}
+.param-chips{display:flex;flex-wrap:wrap;gap:6px}
+.compare-links{margin-left:auto;display:flex;gap:8px}
+.tag-mint{color:var(--mint)}
+.split-worlds{display:grid;grid-template-columns:1fr 2px 1fr;gap:14px;align-items:stretch;margin-bottom:20px}
+.split-worlds.expanded-left{grid-template-columns:1fr 0 0}.split-worlds.expanded-left .world-right,.split-worlds.expanded-left .split-divider{display:none}
+.split-worlds.expanded-right{grid-template-columns:0 0 1fr}.split-worlds.expanded-right .world-left,.split-worlds.expanded-right .split-divider{display:none}
+.split-divider{background:linear-gradient(to bottom,transparent,#b8a1ff88,transparent)}
+.world-card{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.world-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.world-card-head h2{margin:4px 0 0;font-size:19px}
+.split-map-wrap{height:360px;display:flex;align-items:center;justify-content:center}
+.compare-analytics{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;margin-bottom:18px}
+.compare-chart-card,.compare-table-card{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:20px;min-width:0}
+.compare-svg{width:100%;height:140px;display:block;margin-top:12px}
+.compare-table-card h3{margin:0 0 12px;font-size:15px}
+.compare-table-card td.favorable{color:var(--mint)}.compare-table-card td.unfavorable{color:#ff939f}
+
+.timeline-page{max-width:1320px}
+.timeline-toolbar{display:flex;gap:8px;align-items:center}
+.timeline-canvas-card{border:1px solid var(--border);border-radius:10px;background:#090d16;overflow:auto;min-height:360px;max-height:560px;padding:12px}
+.tree-svg{min-width:760px;display:block;transition:transform .2s}
+.branch-particle{filter:drop-shadow(0 0 4px currentColor)}
+.tree-inspector{margin-top:20px;border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:24px;display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.tree-inspector h2{margin:8px 0 6px}
+.tree-inspector-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+.ripple-page{max-width:1420px;margin:auto;padding:28px 30px 40px}
+.ripple-controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.check-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:13px;color:var(--muted);cursor:pointer}
+.ripple-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.ripple-canvas-wrap{border:1px solid var(--border);border-radius:10px;background:#090d16;padding:16px}
+.ripple-svg{width:100%;height:auto;display:block}
+.ripple-legend{display:flex;gap:18px;flex-wrap:wrap;font:12px var(--mono);color:var(--muted);margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.ripple-day-bar{display:flex;align-items:center;gap:14px;margin-top:14px;font:12px var(--mono);color:var(--muted)}
+.ripple-day-bar input[type=range]{flex:1;margin:0}
+.ripple-inspector{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:22px;position:sticky;top:20px}
+.ripple-inspector h2{margin:8px 0}
+.ripple-inspector p{font-size:13px;color:var(--muted);margin:0 0 14px}
+.ripple-inspector .formula{font-size:12px;padding:12px}
+.dep-list{margin-top:18px;display:flex;flex-direction:column;gap:8px}
+.dep-list h3{font:11px var(--mono);letter-spacing:1px;color:var(--muted);margin:0 0 4px;text-transform:uppercase}
+.dep-list button{text-align:left;background:#07090f99;border:1px solid var(--border);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:3px}
+.dep-list button:hover{border-color:var(--lavender)}
+.dep-list button strong{font-size:13px;font-weight:500}
+.dep-list button small{font-size:11px;color:var(--muted);line-height:1.4}
+.dep-empty{font-size:12px;color:#7b87a0}
+
+@media(prefers-reduced-motion:reduce){.branch-particle{display:none}.fracture-line{display:none}}
+@media(max-width:1000px){.split-worlds{grid-template-columns:1fr}.split-divider{display:none}.compare-analytics{grid-template-columns:1fr}.ripple-layout{grid-template-columns:1fr}.ripple-inspector{position:static}.fork-row,.fork-params{grid-template-columns:1fr}}

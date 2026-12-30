@@ -136,3 +136,38 @@ def test_capture_checkpoints_flag():
     assert len(checkpoints["previous_cars"]["baseline"]) == 3
     assert len(checkpoints["previous_cars"]["baseline"][0]) == 5
     assert checkpoints["previous_cars"]["intervention"][0][0] == checkpoints["previous_cars"]["baseline"][0][0]
+
+
+def test_fork_preserves_history_and_matches_unchanged_parent():
+    from packages.simulation.engine import simulate_fork
+
+    config = Configuration(parameters=Parameters(population=80, restriction=40), days=10, runs=4)
+    parent, parent_ckpt = simulate(config, capture_checkpoints=True)
+
+    # Fork with identical parameters must reproduce parent bit-for-bit across all days.
+    same_child, _ = simulate_fork(config, parent_ckpt, 5, config.parameters)
+    assert same_child["series"] == parent["series"]
+    assert same_child["districts"] == parent["districts"]
+
+    # Fork with changed parameters preserves [0..5] exactly and diverges afterward.
+    branch_params = config.parameters.model_copy(update={"restriction": 95, "transit_capacity": 800})
+    child, child_ckpt = simulate_fork(config, parent_ckpt, 5, branch_params)
+    for metric in parent["metrics"]:
+        assert (
+            child["series"]["intervention"][metric]["mean"][:6]
+            == parent["series"]["intervention"][metric]["mean"][:6]
+        )
+    assert child["series"]["intervention"]["car"]["mean"][10] < parent["series"]["intervention"]["car"]["mean"][10]
+    assert "restriction" in child["fork"]["changed_parameters"]
+    assert "transit_capacity" in child["fork"]["changed_parameters"]
+
+    # Grandchild multi-level fork preserves child history through day 7.
+    grand_params = branch_params.model_copy(update={"cycling": 100})
+    grand, _ = simulate_fork(
+        Configuration(**child["config"]), child_ckpt, 7, grand_params
+    )
+    for metric in child["metrics"]:
+        assert (
+            grand["series"]["intervention"][metric]["mean"][:8]
+            == child["series"]["intervention"][metric]["mean"][:8]
+        )

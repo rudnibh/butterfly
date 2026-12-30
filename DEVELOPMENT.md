@@ -1,8 +1,8 @@
 # Development status
 
-Updated: 2026-12-30. Phase 3 (Cinematic Experience) completed and visually verified; Phase 4 (Alternate Realities) next.
+Updated: 2026-12-30. Phases 1–4 implemented and verified; Phase 5 (Scientific Computing) next.
 
-The complete `plan.txt` is **not finished**. Phases 1–3 are implemented and verified, with remaining phase requirements tracked below.
+The complete `plan.txt` is **not finished**. Foundation hardening, Carless City v0.2.0, Cinematic Experience, and Alternate Realities (checkpointing, multi-level branching, Reality Split, Timeline Explorer, and Ripple Mode) are implemented and verified, with Phases 5–8 tracked below.
 
 ## Completed functionality
 
@@ -29,7 +29,10 @@ The complete `plan.txt` is **not finished**. Phases 1–3 are implemented and ve
 - Engine-backed precomputed hero demos (`scripts/export_hero_demos.py` -> `apps/web/data/hero-demos.json`) driving the landing page interactive demo switcher and Possibilities cards with zero fabricated numbers.
 - Modular procedural 3D city (`apps/web/components/city/`): river, arched bridges, transit hubs, bike corridors, multi-district architecture, swaying layered foliage, instanced cars/transit shuttles/pedestrians, Ghost City baseline traffic overlay, clickable district highlight & focus camera, camera presets (`overview`, `isometric`, `topdown`, `street`, `cinematic`), day/dusk/night moods, 8 data-driven visualization layers, measured FPS readout, persistent quality settings (`/settings`), WebGL context-loss recovery, and district-labeled 2D SVG map fallback.
 - Upgraded landing page with animated Butterfly logo, engine-backed interactive hero demonstration, Decision branching diagram, Ripple causal chain, Possibilities comparison cards, Science overview, Scenario Lab roadmap, and responsive mobile flex layout.
-- Modular simulator workspace (`apps/web/components/simulation/`) with collapsible desktop panels, tablet/mobile drawers, gradient slider tracks, baseline delta indicators, inline sparklines, expanded metric modal with MCSE table, branded Butterfly loading stage with truthful progress, Ghost City baseline overlay bar, inline experiment rename, retry/duplicate actions, and `R`/`M`/`Space`/`←`/`→`/`Escape` shortcuts.
+- Modular simulator workspace (`apps/web/components/simulation/`) with collapsible desktop panels, tablet/mobile drawers, gradient slider tracks, baseline delta indicators, inline sparklines, expanded metric modal with MCSE table, branded Butterfly loading stage with truthful progress, Ghost City baseline overlay bar, inline experiment rename, retry/duplicate actions, and `R`/`M`/`Space`/`←`/`→`/`F`/`C`/`G`/`Escape` shortcuts.
+- Per-run checkpoint persistence (`experiment_checkpoints` table) with piecewise parameter schedules and deterministic `simulate_fork` engine supporting bit-exact multi-level branching (parent/child/grandchild parity verified).
+- Branching, comparison, and causality API: `POST /api/v1/experiments/{id}/fork`, `GET /api/v1/experiments/{id}/tree`, `POST /api/v1/analysis/compare`, and `GET /api/v1/experiments/{id}/dependencies?day=N` (returning measured values vs paired baseline, where baseline restriction is truthfully 0%).
+- Phase 4 frontend routes: Fork Modal (`F`) with Reality Split fracture animation, `/compare` synchronized side-by-side Reality Split with aligned divergence chart and metric diff table, `/timeline/[id]` interactive branching tree explorer with curved particle paths/zoom/SVG export/delete/fork, and `/causality/[id]` Ripple Mode causal graph explorer driven by real model equations and 1-day feedback loop.
 
 ## Files created
 
@@ -47,12 +50,12 @@ The complete `plan.txt` is **not finished**. Phases 1–3 are implemented and ve
 
 ## Verification evidence
 
-- Python: **28 tests passed** (2026-12-30), including district conservation/distance weighting and checkpoint capture tests in addition to all prior engine/API/migration checks.
+- Python: **30 tests passed** (2026-12-30), including multi-level fork parity (unchanged fork reproduces parent bit-for-bit; grandchild fork preserves ancestor history through both fork days), checkpoint verification, `/fork`, `/tree`, `/analysis/compare`, and `/dependencies`.
 - Vitest: **5 tests passed** (2026-12-30) including `X-Total-Count` pagination header parsing.
 - TypeScript: `npm run typecheck` passed (2026-12-30).
 - Ruff: `ruff check packages apps/api scripts conftest.py` passed (2026-12-30).
-- Next.js production build passed (2026-12-30): all 7 routes prerendered (`/`, `/explore`, `/library`, `/methodology`, `/settings`, `/simulator`, `/_not-found`).
-- Playwright: **7 tests passed in 30.3 seconds** (2026-12-30): hero demo tab switching with real engine values, full run/Ghost City/rewind/layer/2D-map/export/library-search/reopen flow, mobile Controls drawer and `/settings`, plus responsive layout checks at 1440×1000, 1280×800, 768×1024, and 390×844. Screenshots visually inspected; fixed mobile nav wrap, mobile hero flex stacking, hero camera framing, 2D map district pill labels, and WebGL context-loss reset.
+- Next.js production build passed (2026-12-30): all 10 routes compiled (`/`, `/_not-found`, `/causality/[id]`, `/compare`, `/explore`, `/library`, `/methodology`, `/settings`, `/simulator`, `/timeline/[id]`).
+- Playwright: **7 tests passed in 35.1 seconds** (2026-12-30): hero demo tabs, full run → Ghost City → rewind → layer → 2D map → CSV export → library search → reopen → Fork → Reality Split (`/compare`) → Branch Tree (`/timeline/[id]`) → Ripple Mode (`/causality/[id]`), mobile drawer & `/settings`, and layouts at 1440×1000, 1280×800, 768×1024, and 390×844. Screenshots visually inspected for all new routes.
 - GitHub Actions `Verify` workflow passed on the prior `main` push (`docs: save session handoff`).
 - Next.js production build passed; five application routes prerendered successfully.
 - Playwright: **5 tests passed**: complete experiment run/inspect/rewind/export/reopen, and landing/simulator layout checks at 1440×1000, 1280×800, 768×1024 and 390×844.
