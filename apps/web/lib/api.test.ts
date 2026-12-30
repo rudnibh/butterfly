@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, guestId } from './api';
+import { api, apiList, guestId } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 function storage() {
@@ -22,5 +22,15 @@ describe('guest API contract', () => {
   it('does not try to parse empty delete responses', async () => {
     storage(); vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok:true,status:204}));
     expect(await api('/experiments/id',{method:'DELETE'})).toBeUndefined();
+  });
+  it('reads X-Total-Count header on paginated lists', async () => {
+    storage();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'X-Total-Count': '42' }),
+      json: async () => [{ id: 'a' }],
+    }));
+    expect(await apiList('/experiments?limit=1')).toEqual({ items: [{ id: 'a' }], total: 42 });
   });
 });

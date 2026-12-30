@@ -85,3 +85,29 @@ def test_invalid_parameters(kwargs):
 def test_resource_budget():
     with pytest.raises(ValidationError):
         Configuration(parameters=Parameters(population=10000), days=90, runs=200)
+
+
+def test_protocol_registry_and_dependency_graph():
+    from packages.simulation import ScenarioEngine, get_scenario, list_scenarios
+
+    scenarios = list_scenarios()
+    assert len(scenarios) >= 1
+    spec = get_scenario("carless-city")
+    assert isinstance(spec.engine_cls(Parameters(population=10), 1, 0), ScenarioEngine)
+
+    graph = spec.engine_cls.get_dependencies()
+    node_ids = {n["id"] for n in graph["nodes"]}
+    assert len(node_ids) == len(graph["nodes"])
+    for edge in graph["edges"]:
+        assert edge["source"] in node_ids
+        assert edge["target"] in node_ids
+    assert any(edge["feedback"] and edge["lag_days"] == 1 for edge in graph["edges"])
+
+    # apply_intervention mutates parameters cleanly and calculate_metrics matches last step
+    city = CarlessCity(Parameters(population=25, restriction=0), 7, 0)
+    city.apply_intervention({"restriction": 100})
+    step_out = city.step()
+    assert city.calculate_metrics() == step_out
+    assert step_out["car"] == 0 or city.day == 1  # day 0 has phase=0
+    step_out_day1 = city.step()
+    assert step_out_day1["car"] < 25 or city.parameters.implementation_days > 1

@@ -1,8 +1,8 @@
 # Development status
 
-Updated: 2026-12-28. Initial working Carless City milestone.
+Updated: 2026-12-30. Foundation hardening milestone completed; Phase 3 (Cinematic Experience) next.
 
-The complete `plan.txt` is **not finished**. Foundation and the first vertical slice are implemented, with the remaining phase requirements explicitly tracked below.
+The complete `plan.txt` is **not finished**. Foundation hardening and the Carless City vertical slice are implemented, with remaining phase requirements tracked below.
 
 ## Completed functionality
 
@@ -20,6 +20,11 @@ The complete `plan.txt` is **not finished**. Foundation and the first vertical s
 - Cached timeline scrub/play/pause/step/rewind, selectable playback speeds and input-safe keyboard shortcuts.
 - SVG outcome charts with a daily data table; CSV and JSON exports; saved-run reopening.
 - Local development launcher, dependency locks, schema export, benchmark script, Dockerfiles, Compose file and CI definitions.
+- Shared `ScenarioEngine` protocol, `SCENARIOS` registry, and exact model `DEPENDENCIES` graph (with 1-day congestion feedback loop) exported via `/api/v1/scenarios/{id}/*`.
+- Deterministic TypeScript contract generation (`apps/web/lib/generated-types.ts`) from Python Pydantic schemas, wired into CI drift checks.
+- Alembic migrations (`0001_initial_experiments`, `0002_lineage_and_checkpoints`) with safe programmatic upgrades for fresh and pre-Alembic SQLite/PostgreSQL databases.
+- Structured JSON request/job logging (`X-Request-ID`), scenario detail endpoints, experiment rename/bookmark (`PATCH`), duplicate (`POST /duplicate`), retry (`POST /retry`), and filtered/paginated listing (`q`, `status`, `bookmarked`, `X-Total-Count`).
+- Experiment library search, status filter, bookmark toggle, inline rename, duplicate, retry, and load-more pagination.
 
 ## Files created
 
@@ -37,10 +42,11 @@ The complete `plan.txt` is **not finished**. Foundation and the first vertical s
 
 ## Verification evidence
 
-- Python: **22 tests passed**, including reproducibility, independent streams, demand conservation, transit capacity, nonnegative finite outputs, zero population, unavailable modes, full restriction, baseline equivalence, day-zero equivalence, checkpoint continuation, known aggregation values, invalid parameters, resource budgets, API ownership/persistence and cancellation.
-- Vitest: **4 tests passed** for stable guest identities, ownership headers, validation errors and empty delete responses.
-- TypeScript: `npm run typecheck` passed.
-- Ruff: `ruff check packages apps/api scripts conftest.py` passed.
+- Python: **26 tests passed** (2026-12-30), including reproducibility, independent streams, demand conservation, transit capacity, nonnegative finite outputs, zero population, unavailable modes, full restriction, baseline equivalence, day-zero equivalence, checkpoint continuation, known aggregation values, invalid parameters, resource budgets, protocol/registry/dependency-graph checks, Alembic fresh/legacy/downgrade migrations, API ownership/persistence/rename/bookmark/search/duplicate/retry/cancellation.
+- Vitest: **5 tests passed** (2026-12-30) including `X-Total-Count` pagination header parsing.
+- TypeScript: `npm run typecheck` passed (2026-12-30).
+- Ruff: `ruff check packages apps/api scripts conftest.py` passed (2026-12-30).
+- GitHub Actions `Verify` workflow passed on the prior `main` push (`docs: save session handoff`).
 - Next.js production build passed; five application routes prerendered successfully.
 - Playwright: **5 tests passed**: complete experiment run/inspect/rewind/export/reopen, and landing/simulator layout checks at 1440×1000, 1280×800, 768×1024 and 390×844.
 - Final browser rerun after layout fixes: **5 passed in 25.6 seconds**. Disabled the idle Next.js development badge because it intercepted the bottom-left Rewind control during development.

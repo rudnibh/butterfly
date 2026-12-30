@@ -9,7 +9,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -q
       - run: uv run ruff check packages apps/api scripts
-      - run: uv run python -m scripts.export_schema && git diff --exit-code packages/shared/schemas
+      - run: uv run python -m scripts.export_schema && git diff --exit-code packages/shared/schemas apps/web/lib/generated-types.ts
   web:
     runs-on: ubuntu-latest
     steps:
